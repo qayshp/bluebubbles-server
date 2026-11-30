@@ -79,6 +79,7 @@ extension AppContext: MessageReindexerProviding {}
 extension AppContext: PushDeliveryPublishing {}
 extension AppContext: ServerMetricsProviding {}
 extension AppContext: PrivateAPIPublishing {}
+extension AppContext: FindMyDevicesPublishing {}
 extension AppContext: HealthChangeReporting {}
 extension AppContext: ServiceRecoveryDriving {}
 extension AppContext: PermissionGrantRouting {}

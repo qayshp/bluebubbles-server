@@ -137,8 +137,12 @@ public actor AppContext {
   public nonisolated let accessControl: AccessControlService
   /// FindMy's in-memory state and its gates on reaching Apple.
   public nonisolated let findMy = FindMyRuntime()
-  private nonisolated let findMyDeviceSource = FindMyDeviceSource(
-    path: ProcessInfo.processInfo.environment["BLUEBUBBLES_FINDMY_DEVICES_SNAPSHOT"])
+  nonisolated let findMyDevicesEnabled =
+    ProcessInfo.processInfo.environment["BLUEBUBBLES_FINDMY_DEVICES_HELPER"] == "1"
+  private nonisolated let findMyDeviceSource =
+    FindMyDeviceSource(
+      path: ProcessInfo.processInfo.environment["BLUEBUBBLES_FINDMY_DEVICES_SNAPSHOT"])
+    ?? FindMyDeviceSource()
   /// Follows the system's network path. Started and stopped by `NetworkPathService`; held
   /// here because more than one service will subscribe to it once recovery is built.
   public nonisolated let networkPath = NetworkPathObserver()
@@ -266,6 +270,7 @@ public actor AppContext {
     /// Set once the Private API service is running. Nil is a normal state, not a failure:
     /// the Private API is an enhancement and AppleScript covers the send path without it.
     var privateAPI: (any PrivateAPI)?
+    var findMyDevices: (any FindMyDevicesAccess)?
 
     /// The process control that goes with `privateAPI`. Published and withdrawn together:
     /// see `publishPrivateAPI` for why that is a fix rather than a tidy-up.
@@ -448,11 +453,15 @@ public actor AppContext {
   /// Its contact names come from the same index and switch as `interfaces().contact`, built
   /// here rather than taken from that bundle, which is nil without Full Disk Access: FindMy
   /// does not read chat.db, and its names should not depend on something that does.
-  public nonisolated func findMyInterface() async -> FindMyInterface {
+  public func findMyInterface() -> FindMyInterface {
     FindMyInterface(
-      runtime: findMy, privateAPI: await privateAPIClient(),
+      runtime: findMy, privateAPI: published.privateAPI,
       contacts: ContactInterface(index: contacts, isEnabled: contactsEnabled),
-      deviceSource: findMyDeviceSource, logger: logger)
+      deviceSource: findMyDeviceSource, devicesHelper: published.findMyDevices, logger: logger)
+  }
+
+  func publishFindMyDevices(_ helper: (any FindMyDevicesAccess)?) {
+    published.findMyDevices = helper
   }
 
   /// Whether the Contacts integration is switched on, asked per call: an interface holding

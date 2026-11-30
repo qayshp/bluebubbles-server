@@ -1,0 +1,90 @@
+name: Swift Devices development build
+
+on:
+  push:
+    branches: [feat/swift-findmy-devices]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swift-devices-fork-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-package:
+    if: github.repository == 'qayshp/bluebubbles-server'
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the toolchain and package graph
+        run: |
+          xcodebuild -version
+          swift --version
+          python3 Tools/package-graph/check.py
+
+      - name: Test and compile the Devices helper transport
+        run: |
+          helper="$RUNNER_TEMP/devices-helper-source"
+          mkdir -p "$helper"
+          git -C "$helper" init --quiet
+          revision="$(bash Tools/findmy-devices-helper/build.sh --revision)"
+          git -C "$helper" fetch --depth=1 https://github.com/qayshp/bluebubbles-helper.git "$revision"
+          bash Tools/findmy-devices-helper/build.sh --test "$helper"
+          # The synthetic CDHash is for build verification. Keep its output outside the upload directory.
+          bash Tools/findmy-devices-helper/build.sh "$helper" 0000000000000000000000000000000000000000 \
+            "$RUNNER_TEMP/devices-helper-compile-only"
+
+      - name: Test Find My and helper peer verification
+        run: >-
+          swift test --filter
+          'FindMy|DevicesHelper|PeerIdentity|SocketTransport|HelperSocketRouting|HelperConnectionBinding'
+
+      - name: Build the universal development bundle
+        run: |
+          swift package clean
+          Packaging/build-app.sh --output "$RUNNER_TEMP/devices-package"
+
+      - name: Archive the bundle and record its build inputs
+        run: |
+          app="$RUNNER_TEMP/devices-package/BlueBubbles.app"
+          artifacts="$RUNNER_TEMP/devices-artifact"
+          mkdir -p "$artifacts"
+          source Tools/helper-build.sh
+          cli="$app/Contents/Helpers/bluebubbles-server.app/Contents/MacOS/bluebubbles-server"
+          archive=BlueBubbles-Swift-Devices-test-universal.zip
+          {
+            printf 'Source commit: %s\n' "$(git rev-parse HEAD)"
+            printf 'App version: %s\n' "$(cat Packaging/VERSION)"
+            printf 'Runner macOS: %s\n' "$(sw_vers -productVersion)"
+            printf 'macOS SDK: %s\n' "$(xcrun --sdk macosx --show-sdk-version)"
+            bb_assert_slices "$app/Contents/MacOS/BlueBubbles" arm64 x86_64
+            printf 'App: %s\n' "$BB_SLICES"
+            bb_assert_slices "$cli" arm64 x86_64
+            printf 'CLI: %s\n' "$BB_SLICES"
+            for helper in "$app"/Contents/Frameworks/libBlueBubbles*Helper.dylib; do
+              bb_assert_slices "$helper"
+              printf '%s: %s\n' "$(basename "$helper")" "$BB_SLICES"
+            done
+            xcodebuild -version
+            swift --version
+          } > "$artifacts/BUILD.txt"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$artifacts/$archive"
+          cd "$artifacts"
+          shasum -a 256 "$archive" > "$archive.sha256"
+
+      - name: Upload the development bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: BlueBubbles-Swift-Devices-test-universal-${{ github.sha }}
+          path: ${{ runner.temp }}/devices-artifact
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

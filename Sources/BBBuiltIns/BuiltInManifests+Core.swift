@@ -218,6 +218,19 @@ extension BuiltInManifests {
     ]
   )
 
+  public static let findMyDevices = ServiceManifest(
+    id: ID.findMyDevices,
+    name: "Find My Devices",
+    summary: "Reads device snapshots from the separately authorized Find My helper.",
+    category: .messaging,
+    dependencies: [ID.permissions],
+    permissions: [
+      .init(
+        .fullDiskAccess, .required,
+        purpose: "to place the local helper socket inside the Find My app container")
+    ]
+  )
+
   public static let scheduledMessages = ServiceManifest(
     id: ID.scheduledMessages,
     name: "Scheduled Messages",

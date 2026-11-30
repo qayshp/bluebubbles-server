@@ -246,6 +246,12 @@ protocol PushDeliveryPublishing: Sendable {
   func withdrawPushDelivery() async
 }
 
+/// Publishes the separate verified Devices collector for the lifetime of its service.
+protocol FindMyDevicesPublishing: Sendable {
+  var findMyDevicesEnabled: Bool { get }
+  func publishFindMyDevices(_ helper: (any FindMyDevicesAccess)?) async
+}
+
 /// Handing over the Private API client and the runtime that injected it.
 ///
 /// The withdrawal matters more here than anywhere else: the client is a live connection to

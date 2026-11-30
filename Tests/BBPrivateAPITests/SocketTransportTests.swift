@@ -213,6 +213,71 @@ struct SocketTransportTests {
   }
 }
 
+@Suite("Find My Devices socket")
+struct FindMyDevicesSocketTests {
+  private struct FixturePeer: PeerValidating {
+    func validate(_ peer: PeerIdentity) throws {
+      guard peer.pid == getpid() else { throw PeerValidationError.peerIdentityUnavailable }
+    }
+  }
+
+  @Test("A Find My claim does not bypass the Apple code requirement")
+  func rejectsUnsignedFindMyClaim() async throws {
+    let group = MultiThreadedEventLoopGroup(numberOfThreads: 2)
+    let path = temporarySocketPath()
+    let transport = SocketTransport(
+      listeners: [.init(path: path, host: HelperHost.findMy)],
+      validator: CodeSignaturePeerValidator.findMyApp(), group: group)
+    let helper = FakeSocketHelper(group: group)
+    try await transport.start()
+    try? await helper.connect(path: path)
+    try? await helper.write(json: ["event": "ping", "process": HelperHost.findMy])
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(await !transport.isConnected)
+    #expect(await transport.connectedProcesses.isEmpty)
+
+    await #expect(throws: PrivateAPIError.notConnected) {
+      try await FindMyDevicesClient(transport: transport).refreshFindMyDevices()
+    }
+    try? await helper.disconnect()
+    await transport.stop()
+    try await group.shutdownGracefully()
+  }
+
+  @Test("Refresh reaches the registered Devices peer and resolves its own transaction")
+  func refreshRoundTrip() async throws {
+    let group = MultiThreadedEventLoopGroup(numberOfThreads: 2)
+    let path = temporarySocketPath()
+    let transport = SocketTransport(
+      listeners: [.init(path: path, host: HelperHost.findMy)],
+      validator: FixturePeer(), group: group)
+    let helper = FakeSocketHelper(group: group)
+    try await transport.start()
+    try await helper.connect(path: path)
+    try await helper.write(json: ["event": "ping", "process": HelperHost.findMy])
+    try await waitUntil("the Devices helper to register") {
+      await transport.connectedProcesses.contains(HelperHost.findMy)
+    }
+
+    let client = FindMyDevicesClient(transport: transport)
+    let request = Task { try await client.refreshFindMyDevices() }
+    let transaction = try await helper.awaitTransactionId()
+    #expect(helper.handler.received.first?["action"] as? String == "refresh-findmy-devices")
+    try await helper.write(json: [
+      "transactionId": transaction,
+      "data": [
+        "devices": [["identifier": "fixture-device"]], "partial": false, "skippedDevices": 0,
+      ],
+    ])
+    let reply = try await request.value
+    #expect(reply["devices"]?.arrayValue?.first?["identifier"] == .string("fixture-device"))
+
+    try await helper.disconnect()
+    await transport.stop()
+    try await group.shutdownGracefully()
+  }
+}
+
 @Suite("Peer identity")
 struct PeerIdentityTests {
 

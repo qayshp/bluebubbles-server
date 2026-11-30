@@ -39,6 +39,7 @@ public enum HelperEnvironment {
 public enum HelperHost {
   public static let messages = "com.apple.MobileSMS"
   public static let faceTime = "com.apple.FaceTime"
+  public static let findMy = "com.apple.findmy"
 }
 
 // MARK: - Call status

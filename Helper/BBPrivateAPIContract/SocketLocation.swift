@@ -85,6 +85,11 @@ public enum SocketLocation {
     return container(for: bundleIdentifier) + "/private-api.sock"
   }
 
+  /// Dedicated Devices IPC, with no shared development override or legacy TCP fallback.
+  public static var findMyDevicesSocket: String {
+    container(for: HelperHost.findMy) + "/bb-devices.sock"
+  }
+
   /// The Messages socket. Kept as the unqualified name because it is the original location
   /// and the one a single-helper install uses.
   public static var privateAPISocket: String { privateAPISocket(for: HelperHost.messages) }

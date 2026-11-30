@@ -1,19 +1,47 @@
 import BBCore
+import BBPrivateAPIContract
 import Darwin
 import Foundation
 
-/// Reads a snapshot explicitly exported by an authorized Devices collector.
+/// Stores live snapshots and optionally reads an explicitly exported fallback.
 public actor FindMyDeviceSource {
   private static let maximumBytes = 4 * 1024 * 1024
-  private let path: String
+  private let path: String?
   private var lastGood: (data: JSONValue, cachedAt: Date)?
+  private var lastLive: (data: JSONValue, cachedAt: Date)?
+  private var refreshing = false
+  private let refreshGate = IntervalGate(interval: .seconds(5))
+
+  public init() {
+    path = nil
+  }
 
   public init?(path: String?) {
     guard let path, path.hasPrefix("/"), !path.contains("\0") else { return nil }
     self.path = path
   }
 
+  func refresh(using helper: any FindMyDevicesAccess) async -> Bool {
+    guard !refreshing else { return false }
+    refreshing = true
+    defer { refreshing = false }
+    guard case .allowed = await refreshGate.attempt() else { return false }
+
+    do {
+      let reply = try await helper.refreshFindMyDevices()
+      let payload = try JSONValue.parse(JSONEncoder().encode(reply))
+      let snapshot = try FindMyDeviceSnapshot(payload)
+      let previous = snapshot.isPartial ? read()?.data : nil
+      lastLive = (snapshot.applying(to: previous), Date())
+      return true
+    } catch {
+      return false
+    }
+  }
+
   func read() -> (data: JSONValue, cachedAt: Date)? {
+    if let lastLive { return lastLive }
+    guard let path else { return nil }
     let descriptor = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
     guard descriptor >= 0 else {
       lastGood = nil

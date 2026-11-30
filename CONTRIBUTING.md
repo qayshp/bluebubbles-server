@@ -354,6 +354,20 @@ swift run bluebubbles-server --headless --set log_level=debug   # more output
 swift run bluebubbles-server --clear-blocklist                  # recover from a lockout
 ```
 
+### Testing the live Find My Devices helper
+
+Set `BLUEBUBBLES_FINDMY_DEVICES_HELPER=1` in the development server's environment to
+open the verified Devices listener after Full Disk Access is available. The companion
+uses the existing, separately authorized Find My collector. Its build pins the exact
+code-directory hash of the signed server executable for the target architecture.
+See [building and testing the companion](Tools/findmy-devices-helper/README.md).
+
+The Devices GET reads the cache. An authenticated POST to `/api/v1/icloud/findmy/devices/refresh`
+opens the Devices view once the helper is verified and requests a new snapshot. The
+server keeps the previous snapshot if the helper disconnects, returns invalid data,
+or is rate-limited. `refreshed: true` means the server accepted a new helper snapshot.
+The underlying locations can still be last-known fixes.
+
 ### Testing Find My Devices with an export
 
 Set `BLUEBUBBLES_FINDMY_DEVICES_SNAPSHOT` in the development server's environment to the
@@ -363,11 +377,11 @@ absolute path of a JSON file you own with permissions `0600`. The file can conta
 collector's snapshot with `devices`, `partial`, and `skippedDevices` fields. Use a synthetic
 snapshot for development. Update the file by replacing it atomically.
 
-Both Devices routes read the export when configured. A partial export preserves entries
-it didn't supply. An invalid export keeps the last valid snapshot. Removing the file
-restores the usual platform behavior. The refresh route
-re-reads the export and reports its file timestamp with `refreshed: false`. Friends
-continues to use the Messages helper.
+Both Devices routes use the export as a fallback before the first live snapshot.
+A partial snapshot preserves entries it didn't supply. An invalid export keeps the last
+valid snapshot. Removing the file restores the usual platform behavior when there is no
+live snapshot. An export response reports its file timestamp with `refreshed: false`.
+Friends uses the Messages helper.
 
 ### The app bundle, for anything permission-shaped
 
@@ -1387,6 +1401,20 @@ target is built unsigned for exactly this reason.
 
 CI runs on **`macos-26`** with `Xcode_26.6.app` selected, not the `macOS-13` image the
 Electron workflow uses: that older image cannot supply any Xcode with the macOS 26 SDK.
+
+### Find My Devices development builds
+
+Pushes to `feat/swift-findmy-devices` on `qayshp/bluebubbles-server` run the Find My and
+helper transport tests on a GitHub-hosted Apple Silicon runner with Xcode 26.6. The
+workflow also checks that the helper builds from its pinned source. After these checks
+pass, the workflow packages an unsigned universal app and CLI for `arm64` and `x86_64`.
+
+Open **Actions → Swift Devices development build → Artifacts** to download the bundle.
+The archive comes with a SHA-256 checksum and `BUILD.txt` recording the source commit,
+toolchain, SDK, and binary architectures. Artifacts expire after 14 days.
+
+For a live test, build a companion pinned to the CDHash of the final signed Server
+executable for the architecture that will run. See the [Devices helper build guide](Tools/findmy-devices-helper/README.md).
 
 ### Secrets, and how to generate each
 

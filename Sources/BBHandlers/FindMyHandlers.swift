@@ -59,13 +59,14 @@ public enum FindMyHandlers {
   }
 
   private static func findmyRefreshDevices(context: some FindMyProviding) async -> RouteResult {
-    let snapshot = await context.findMyInterface().devices()
+    let result = await context.findMyInterface().refreshDevices()
+    let snapshot = result.reading
     return .data(
       snapshot.data,
       metadata: .object([
         "cachedAt": snapshot.cachedAt.map { .int64($0.epochMilliseconds) } ?? .null,
-        // Re-reading a snapshot does not request a new location from Apple.
-        "refreshed": .bool(false),
+        // A new helper snapshot can still contain Apple's last-known location.
+        "refreshed": .bool(result.refreshed),
       ])
     )
   }

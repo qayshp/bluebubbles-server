@@ -79,6 +79,14 @@ public struct CodeSignaturePeerValidator: PeerValidating {
     )
   }
 
+  /// Devices uses its own listener and accepts only Apple-signed Find My.
+  public static func findMyApp(
+    logger: Logger = Logger(label: "bluebubbles.privateapi.findmy.peer")
+  ) -> CodeSignaturePeerValidator {
+    CodeSignaturePeerValidator(
+      requirement: "anchor apple and identifier \"\(HelperHost.findMy)\"", logger: logger)
+  }
+
   /// Checks the peer by AUDIT TOKEN, never by pid.
   ///
   /// A pid is not a stable identity. Between reading one and asking the Security framework

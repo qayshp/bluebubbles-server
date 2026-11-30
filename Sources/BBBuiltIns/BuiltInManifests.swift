@@ -36,6 +36,7 @@ public enum BuiltInManifests {
     public static let changeDetection = ServiceIdentifier("app.bluebubbles.core.change-detection")
     public static let contacts = ServiceIdentifier("app.bluebubbles.core.contacts")
     public static let privateAPI = ServiceIdentifier("app.bluebubbles.core.private-api")
+    public static let findMyDevices = ServiceIdentifier("app.bluebubbles.core.findmy-devices")
     public static let scheduledMessages = ServiceIdentifier(
       "app.bluebubbles.core.scheduled-messages")
     public static let sleepPrevention = ServiceIdentifier("app.bluebubbles.core.sleep-prevention")
@@ -123,7 +124,7 @@ public enum BuiltInManifests {
 
   /// Every built-in, for validation and for the UI.
   public static let all: [ServiceManifest] = [
-    http, socket, permissions, changeDetection, messageSearch, contacts, privateAPI,
+    http, socket, permissions, changeDetection, messageSearch, contacts, privateAPI, findMyDevices,
     scheduledMessages, sleepPrevention, launchAtLogin, toolUpdates,
     networkPath, networkRecovery,
     license,

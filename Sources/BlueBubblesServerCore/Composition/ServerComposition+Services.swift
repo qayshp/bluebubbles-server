@@ -110,6 +110,7 @@ extension ServerComposition {
     await register(HTTPService.self) { HTTPServiceHost($0) }
     await register(SocketService.self) { $0 }
     await register(PrivateAPIGatedService.self) { $0 }
+    await register(FindMyDevicesService.self) { $0 }
     await register(PushDeliveryService.self) { $0 }
     await register(WebhookDeliveryService.self) { $0 }
     await register(NtfyDeliveryService.self) { $0 }
