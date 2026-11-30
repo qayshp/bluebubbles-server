@@ -22,6 +22,7 @@ public struct FindMyInterface: MessagesBackedInterface {
   public typealias Helper = any FindMyAccess
 
   let privateAPI: Helper?
+  private let deviceSource: FindMyDeviceSource?
   let logger: Logger
   private let runtime: FindMyRuntime
   private let contacts: ContactInterface?
@@ -32,12 +33,26 @@ public struct FindMyInterface: MessagesBackedInterface {
     runtime: FindMyRuntime,
     privateAPI: Helper?,
     contacts: ContactInterface? = nil,
+    deviceSource: FindMyDeviceSource? = nil,
     logger: Logger = Logger(label: "bluebubbles.interface.findmy")
   ) {
     self.runtime = runtime
     self.privateAPI = privateAPI
     self.contacts = contacts
+    self.deviceSource = deviceSource
     self.logger = logger
+  }
+
+  public struct DeviceReading: Sendable {
+    public let data: JSONValue
+    public let cachedAt: Date?
+  }
+
+  public func devices() async -> DeviceReading {
+    if let snapshot = await deviceSource?.read() {
+      return DeviceReading(data: snapshot.data, cachedAt: snapshot.cachedAt)
+    }
+    return DeviceReading(data: Self.cachedDevices(), cachedAt: Self.devicesCachedAt())
   }
 
   /// The outcome of a gated refresh.

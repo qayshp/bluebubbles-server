@@ -354,6 +354,21 @@ swift run bluebubbles-server --headless --set log_level=debug   # more output
 swift run bluebubbles-server --clear-blocklist                  # recover from a lockout
 ```
 
+### Testing Find My Devices with an export
+
+Set `BLUEBUBBLES_FINDMY_DEVICES_SNAPSHOT` in the development server's environment to the
+absolute path of a JSON file you own with permissions `0600`. The file can contain the
+`data` array from the existing Devices endpoint, for example
+`[{"id":"sample-device","name":"Test Device","batteryLevel":0}]`, or an authorized
+collector's snapshot with `devices`, `partial`, and `skippedDevices` fields. Use a synthetic
+snapshot for development. Update the file by replacing it atomically.
+
+Both Devices routes read the export when configured. A partial export preserves entries
+it didn't supply. An invalid export keeps the last valid snapshot. Removing the file
+restores the usual platform behavior. The refresh route
+re-reads the export and reports its file timestamp with `refreshed: false`. Friends
+continues to use the Messages helper.
+
 ### The app bundle, for anything permission-shaped
 
 **macOS grants permissions to a BUNDLE, never to a loose binary.** `swift run` gets a process

@@ -43,51 +43,31 @@ public enum FindMyHandlers {
     registerSharing(into: &registry, context: context)
   }
 
-  // MARK: - Devices (no helper needed)
+  // MARK: - Devices
 
   private static func registerDevices(
     into registry: inout HandlerRegistry,
-    context: some FindMyProviding & SettingsProviding
+    context: some FindMyProviding
   ) {
     registry.register(.findmyDevices) { _ in
-      // `null`, not an error, when the cache cannot be read as JSON.
-      //
-      // Apple ENCRYPTED this cache in Sequoia: `Devices.data` is now a binary plist
-      // holding `signature` and `encryptedData`, so parsing it as JSON fails on every
-      // modern macOS. The reference does not even try: it returns null outright above
-      // Sequoia, and this route was answering 500 with a raw `NSCocoaErrorDomain`
-      // string, which reads to a client as a broken server rather than an unavailable
-      // feature. Measured on macOS 26.5.2 against a live Electron server, which
-      // answers 200 with `data: null`.
-      //
-      // Version-gated the way the reference is, with a parse fallback behind it: a
-      // restored Mac can carry an old plaintext cache, and the format is Apple's to
-      // change back.
-      //
-      // Returned unparsed on purpose where it IS readable. The shape is Apple's, it
-      // changes between releases, and clients already read it: modelling it here would
-      // mean a server release every time Apple adds a field.
-      .data(FindMyInterface.cachedDevices())
+      .data(await context.findMyInterface().devices().data)
     }
 
-    /// There is no way to make FindMy refresh its device cache from outside the app: the
-    /// cache is written by FindMy itself, on its own schedule. Rather than pretend, this
-    /// re-reads what is on disk and reports how old it is, so a client can tell a stale
-    /// answer from a fresh one instead of trusting a refresh that did nothing.
-    ///
-    /// The same `null` as the read above where there is nothing readable: the reference's
-    /// `refreshDevices` ends in the same `getDevices`, which answers null above Sequoia.
     registry.register(.findmyRefreshDevices) { _ in
-      .data(
-        FindMyInterface.cachedDevices(),
-        metadata: .object([
-          "cachedAt": FindMyInterface.devicesCachedAt().map { .int64($0.epochMilliseconds) }
-            ?? .null,
-          // Stated plainly: the server cannot make FindMy fetch.
-          "refreshed": .bool(false),
-        ])
-      )
+      await findmyRefreshDevices(context: context)
     }
+  }
+
+  private static func findmyRefreshDevices(context: some FindMyProviding) async -> RouteResult {
+    let snapshot = await context.findMyInterface().devices()
+    return .data(
+      snapshot.data,
+      metadata: .object([
+        "cachedAt": snapshot.cachedAt.map { .int64($0.epochMilliseconds) } ?? .null,
+        // Re-reading a snapshot does not request a new location from Apple.
+        "refreshed": .bool(false),
+      ])
+    )
   }
 
   // MARK: - Friends

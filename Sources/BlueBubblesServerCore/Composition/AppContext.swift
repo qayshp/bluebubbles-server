@@ -137,6 +137,8 @@ public actor AppContext {
   public nonisolated let accessControl: AccessControlService
   /// FindMy's in-memory state and its gates on reaching Apple.
   public nonisolated let findMy = FindMyRuntime()
+  private nonisolated let findMyDeviceSource = FindMyDeviceSource(
+    path: ProcessInfo.processInfo.environment["BLUEBUBBLES_FINDMY_DEVICES_SNAPSHOT"])
   /// Follows the system's network path. Started and stopped by `NetworkPathService`; held
   /// here because more than one service will subscribe to it once recovery is built.
   public nonisolated let networkPath = NetworkPathObserver()
@@ -450,7 +452,7 @@ public actor AppContext {
     FindMyInterface(
       runtime: findMy, privateAPI: await privateAPIClient(),
       contacts: ContactInterface(index: contacts, isEnabled: contactsEnabled),
-      logger: logger)
+      deviceSource: findMyDeviceSource, logger: logger)
   }
 
   /// Whether the Contacts integration is switched on, asked per call: an interface holding
