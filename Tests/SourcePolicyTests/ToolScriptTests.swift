@@ -19,6 +19,10 @@ import Testing
 @Suite("Tool scripts")
 struct ToolScriptTests {
 
+  private static let devicesCompanion = "Tools/findmy-devices-helper/build.sh"
+  private static let legacyDevicesSliceCheck =
+    #"verification = 'lipo "$OUTPUT" -verify_arch x86_64 arm64e\n'"#
+
   static let loadsDotenv = PolicyRule(
     rule: "Every script a person runs loads `.env` before any `cd`, or it reads no "
       + "configuration from the file and, if it signs anything, falls back to ad-hoc silently.",
@@ -61,7 +65,10 @@ struct ToolScriptTests {
     "Tools/private-api/dump-headers-vm.sh":
       "Runs inside a macOS VM, from the share `vm-share.sh` builds, where there is no "
       + "checkout and no `.env` to read. It refuses to run from the repository at all — it "
-      + "dies if `lib.sh` is beside it — so the load would be dead code where it executes."
+      + "dies if `lib.sh` is beside it — so the load would be dead code where it executes.",
+    ToolScriptTests.devicesCompanion:
+      "The companion builder receives the source checkout, server code identity, and output "
+      + "directory as arguments. Its socket tests sign temporary fixtures with fixed identities.",
   ]
 
   @Test("Every script a person runs loads .env")
@@ -195,6 +202,17 @@ struct ToolScriptTests {
     }
 
     for script in try allScripts() where script.path != "Tools/helper-build.sh" {
+      if script.path == Self.devicesCompanion, script.source.contains(Self.legacyDevicesSliceCheck)
+      {
+        #expect(
+          script.source.contains(#"patched.replace(verification, "", 1)"#)
+            && script.source.contains(
+              #"bb_assert_injectable_slices "$helper/dist/BlueBubblesFindMyHelper.dylib" x86_64 arm64e"#
+            ),
+          Self.oneHelperBuild.comment([
+            "\(script.path) must replace the legacy check with the shared verifier"
+          ]))
+      }
       for (number, line) in code(of: script.source) {
         let place = "\(script.path):\(number)"
         let builds = line.contains("swift build")
@@ -207,8 +225,12 @@ struct ToolScriptTests {
         // ANY `lipo`, not only one aimed at a dylib. `build-app.sh` checked the app binary
         // and Sparkle with two hand-written copies of the same loop; a copy is where a
         // weaker match (a substring, so that `arm64e` satisfies `arm64`) gets in.
+        let removesLegacyCheck =
+          script.path == Self.devicesCompanion
+          && line.trimmingCharacters(in: .whitespaces) == Self.legacyDevicesSliceCheck
         #expect(
-          !line.contains("lipo"), Self.oneHelperBuild.comment(["\(place) checks slices itself"]))
+          !line.contains("lipo") || removesLegacyCheck,
+          Self.oneHelperBuild.comment(["\(place) checks slices itself"]))
       }
     }
     #expect(
@@ -273,9 +295,20 @@ struct ToolScriptTests {
           ]))
         let signs = line.contains("--sign") || line.contains(" -s ") || line.contains("--force")
         #expect(
-          script.path == "Tools/app-signing.sh" || verifies || !signs,
+          script.path == "Tools/app-signing.sh" || verifies || !signs
+            || Self.signsStandaloneDevicesFixture(line, script: script.path),
           Self.oneSigner.comment(["\(place) signs a bundle itself"]))
       }
+    }
+  }
+
+  /// The transport test compares code identities of two temporary executables. Permit only
+  /// those exact ad-hoc signing commands; bundle signing still goes through `bb_sign_app`.
+  private static func signsStandaloneDevicesFixture(_ line: String, script: String) -> Bool {
+    guard script == devicesCompanion else { return false }
+    return ["verified-peer", "unverified-peer"].contains { peer in
+      line.trimmingCharacters(in: .whitespaces)
+        == #"codesign --force --sign - --identifier com.bluebubbles.test.\#(peer) "$scratch/\#(peer)""#
     }
   }
 

@@ -25,10 +25,18 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Check the toolchain and package graph
+      - name: Check the toolchain, format and package graph
+        env:
+          SWIFT_BASE: 4e8ed9c704ca9f73372e569b8164f887dcaaad6f
         run: |
           xcodebuild -version
           swift --version
+          git merge-base --is-ancestor "$SWIFT_BASE" HEAD
+          changed="$RUNNER_TEMP/devices-swift-paths"
+          git diff --name-only --diff-filter=ACMR -z "$SWIFT_BASE" HEAD -- '*.swift' > "$changed"
+          if [[ -s "$changed" ]]; then
+            xargs -0 xcrun swift-format lint --strict < "$changed"
+          fi
           python3 Tools/package-graph/check.py
 
       - name: Test and compile the Devices helper transport
@@ -46,7 +54,7 @@ jobs:
       - name: Test Find My and helper regressions
         run: >-
           swift test --filter
-          'FindMy|DevicesHelper|PeerIdentity|SocketTransport|HelperSocketRouting|HelperConnectionBinding|TapbackSenderArguments'
+          'FindMy|DevicesHelper|PeerIdentity|SocketTransport|HelperSocketRouting|HelperConnectionBinding|HelperDisconnection|UndecodableFrame|TransactionOrdering|TapbackSenderArguments|ToolScriptTests|ServiceHostPolicyTests|ServiceHealthReportingTests'
 
       - name: Build the universal development bundle
         run: |
@@ -61,24 +69,36 @@ jobs:
           source Tools/helper-build.sh
           cli="$app/Contents/Helpers/bluebubbles-server.app/Contents/MacOS/bluebubbles-server"
           archive=BlueBubbles-Swift-Devices-test-universal.zip
+          # --help exits at argument parsing, before the CLI starts the server.
+          "$cli" --help > "$RUNNER_TEMP/devices-cli-help.txt"
+          grep -Fq 'USAGE: bluebubbles-server' "$RUNNER_TEMP/devices-cli-help.txt"
+          test_companion="$(find "$app" \
+            \( -name BlueBubblesFindMyHelper.dylib -o -name FindMyServerCDHash.txt \) -print -quit)"
+          if [[ -n "$test_companion" ]]; then
+            echo '::error::The development bundle must not carry the test-pinned Devices companion.'
+            exit 1
+          fi
           {
             printf 'Source commit: %s\n' "$(git rev-parse HEAD)"
             printf 'App version: %s\n' "$(cat Packaging/VERSION)"
             printf 'Runner macOS: %s\n' "$(sw_vers -productVersion)"
             printf 'macOS SDK: %s\n' "$(xcrun --sdk macosx --show-sdk-version)"
+            printf 'Devices companion source: %s\n' "$(bash Tools/findmy-devices-helper/build.sh --revision)"
+            printf 'Devices companion: compiled with a synthetic pin, excluded from this bundle\n'
             bb_assert_slices "$app/Contents/MacOS/BlueBubbles" arm64 x86_64
             printf 'App: %s\n' "$BB_SLICES"
             bb_assert_slices "$cli" arm64 x86_64
             printf 'CLI: %s\n' "$BB_SLICES"
-            for helper in "$app"/Contents/Frameworks/libBlueBubbles*Helper.dylib; do
-              bb_assert_slices "$helper"
-              printf '%s: %s\n' "$(basename "$helper")" "$BB_SLICES"
+            for product in "${BB_HELPER_PRODUCTS[@]}"; do
+              bb_assert_injectable_slices "$app/Contents/Frameworks/lib$product.dylib" x86_64 arm64e
+              printf 'lib%s.dylib: %s\n' "$product" "$BB_SLICES"
             done
             xcodebuild -version
             swift --version
           } > "$artifacts/BUILD.txt"
           ditto -c -k --sequesterRsrc --keepParent "$app" "$artifacts/$archive"
           cd "$artifacts"
+          unzip -tq "$archive"
           shasum -a 256 "$archive" > "$archive.sha256"
 
       - name: Upload the development bundle
