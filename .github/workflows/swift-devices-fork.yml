@@ -54,7 +54,7 @@ jobs:
       - name: Test Find My and helper regressions
         run: >-
           swift test --filter
-          'FindMy|DevicesHelper|PeerIdentity|SocketTransport|HelperSocketRouting|HelperConnectionBinding|HelperDisconnection|UndecodableFrame|TransactionOrdering|TapbackSenderArguments|ToolScriptTests|ServiceHostPolicyTests|ServiceHealthReportingTests'
+          'FindMy|DevicesHelper|PeerIdentity|SocketTransport|HelperSocketRouting|HelperConnection|HelperDisconnection|UndecodableFrame|TransactionOrdering|TapbackSenderArguments|ToolScriptTests|ServiceHostPolicyTests|ServiceHealthReportingTests'
 
       - name: Build the universal development bundle
         run: |
