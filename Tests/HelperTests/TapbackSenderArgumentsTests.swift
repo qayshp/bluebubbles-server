@@ -80,7 +80,8 @@ struct TapbackSenderArgumentsTests {
     // Handed the ChatKit item wrapping the part, never the part itself: the builder branches
     // on ChatKit classes, and the part's own summary getter is what raised on 27.
     let handed = try #require(StandInSummaryBuilder.handed as? StandInChatKitItem)
-    #expect(handed.wrapped === part)
+    let wrapsOriginalPart = handed.wrapped === part
+    #expect(wrapsOriginalPart)
   }
 
   @Test("A part with no thread is sent with none, as a part outside a thread is")
