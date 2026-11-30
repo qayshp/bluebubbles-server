@@ -79,9 +79,14 @@ assert count == 3, "Unexpected helper architecture build recipe"
 active_arch = "        ONLY_ACTIVE_ARCH=NO "
 assert patched.count(active_arch) == 1, "Unexpected helper Xcode build settings"
 deployment_target = "        MACOSX_DEPLOYMENT_TARGET=15.0 " + chr(92) + "\n"
-file.write_text(patched.replace(active_arch, deployment_target + active_arch, 1))
+patched = patched.replace(active_arch, deployment_target + active_arch, 1)
+verification = 'lipo "$OUTPUT" -verify_arch x86_64 arm64e\n'
+assert patched.count(verification) == 1, "Unexpected helper architecture verification"
+file.write_text(patched.replace(verification, "", 1))
 PY
     bash "$helper/scripts/build-universal.sh"
+    source "$tools_dir/../helper-build.sh"
+    bb_assert_injectable_slices "$helper/dist/BlueBubblesFindMyHelper.dylib" x86_64 arm64e
     mkdir -p "$output_directory"
     cp "$helper/dist/BlueBubblesFindMyHelper.dylib" "$output_directory/BlueBubblesFindMyHelper.dylib"
     printf 'x86_64 helper: %s\narm64e helper: %s\n' "$server_cdhash" "$arm_server_cdhash" \
