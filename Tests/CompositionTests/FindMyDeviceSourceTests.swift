@@ -1,13 +1,14 @@
 import BBCore
 import BBHTTPAPI
 import BBHandlers
-import BBInterfaces
 import BBPrivateAPIContract
 import BBSettings
 import BBSystem
 import BBTestSupport
 import Foundation
 import Testing
+
+@testable import BBInterfaces
 
 @Suite("FindMy Devices source")
 struct FindMyDeviceSourceTests {
@@ -20,15 +21,62 @@ struct FindMyDeviceSourceTests {
 
   private actor LiveDevicesHelper: FindMyDevicesAccess {
     private(set) var requestCount = 0
+    private var reply: WireJSON = .object([
+      "devices": .array([.object(["identifier": .string("live-device")])]),
+      "partial": .bool(false),
+      "skippedDevices": .number(0),
+    ])
+
+    func setReply(_ reply: WireJSON) { self.reply = reply }
 
     func refreshFindMyDevices() -> WireJSON {
       requestCount += 1
-      return .object([
-        "devices": .array([.object(["identifier": .string("live-device")])]),
-        "partial": .bool(false),
-        "skippedDevices": .number(0),
-      ])
+      return reply
     }
+  }
+
+  @Test(
+    "Invalid or all-skipped live replies preserve the last reading until a complete empty reply")
+  func preservesLiveReading() async throws {
+    let clock = ManualClock(Date(timeIntervalSince1970: 1_720_000_000))
+    let source = FindMyDeviceSource(clock: clock)
+    let helper = LiveDevicesHelper()
+    #expect(await source.refresh(using: helper))
+    let first = try #require(await source.read())
+    #expect(first.data[0]?["id"] == .string("live-device"))
+    #expect(first.cachedAt == clock.now)
+
+    let allSkipped: WireJSON = .object([
+      "devices": .array([]), "partial": .bool(true), "skippedDevices": .number(1),
+    ])
+    let invalidReplies: [WireJSON] = [
+      .array([]),
+      .object(["devices": .array([]), "partial": .bool(false)]),
+      allSkipped,
+    ]
+    for reply in invalidReplies {
+      clock.advance(by: 5)
+      await helper.setReply(reply)
+      #expect(await !source.refresh(using: helper))
+      let unchanged = try #require(await source.read())
+      #expect(unchanged.data == first.data)
+      #expect(unchanged.cachedAt == first.cachedAt)
+    }
+
+    let cold = FindMyDeviceSource(clock: clock)
+    #expect(await !cold.refresh(using: helper))
+    #expect(await cold.read() == nil)
+
+    clock.advance(by: 5)
+    await helper.setReply(
+      .object([
+        "devices": .array([]), "partial": .bool(false), "skippedDevices": .number(0),
+      ]))
+    #expect(await source.refresh(using: helper))
+    let empty = try #require(await source.read())
+    #expect(empty.data == .array([]))
+    #expect(empty.cachedAt == clock.now)
+    #expect(await helper.requestCount == 6)
   }
 
   @Test("An explicit live refresh fills the cache and a rate-limited refresh reports cached data")
@@ -114,6 +162,13 @@ struct FindMyDeviceSourceTests {
     #expect(partial.data[1]?["deviceDisplayName"] == .string("Sample Watch"))
     #expect(partial.data[1]?["deviceModel"] == .string("WatchFixture"))
     #expect(partial.data[1]?["deviceStatus"] == .string("connected"))
+
+    try export(#"{"devices":[],"partial":true,"skippedDevices":1}"#)
+    try files.setAttributes(
+      [.modificationDate: Date(timeIntervalSince1970: 1)], ofItemAtPath: url.path)
+    let allSkipped = await interface.devices()
+    #expect(allSkipped.data == partial.data)
+    #expect(allSkipped.cachedAt == partial.cachedAt)
 
     try export(#"{"devices":[],"partial":false,"skippedDevices":1}"#)
     let inconsistent = await interface.devices()

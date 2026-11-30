@@ -7,18 +7,29 @@ import Foundation
 public actor FindMyDeviceSource {
   private static let maximumBytes = 4 * 1024 * 1024
   private let path: String?
+  private let clock: any BBClock
+  private let refreshGate: IntervalGate
   private var lastGood: (data: JSONValue, cachedAt: Date)?
   private var lastLive: (data: JSONValue, cachedAt: Date)?
   private var refreshing = false
-  private let refreshGate = IntervalGate(interval: .seconds(5))
 
   public init() {
-    path = nil
+    self.init(clock: SystemClock())
+  }
+
+  init(clock: any BBClock) {
+    self.init(path: nil, clock: clock)
   }
 
   public init?(path: String?) {
     guard let path, path.hasPrefix("/"), !path.contains("\0") else { return nil }
+    self.init(path: path, clock: SystemClock())
+  }
+
+  private init(path: String?, clock: any BBClock) {
     self.path = path
+    self.clock = clock
+    refreshGate = IntervalGate(interval: .seconds(5), clock: clock)
   }
 
   func refresh(using helper: any FindMyDevicesAccess) async -> Bool {
@@ -30,9 +41,10 @@ public actor FindMyDeviceSource {
     do {
       let reply = try await helper.refreshFindMyDevices()
       let payload = try JSONValue.parse(JSONEncoder().encode(reply))
-      let snapshot = try FindMyDeviceSnapshot(payload)
+      let snapshot = try FindMyDeviceSnapshot(helperReply: payload)
+      guard snapshot.canUpdateCache else { return false }
       let previous = snapshot.isPartial ? read()?.data : nil
-      lastLive = (snapshot.applying(to: previous), Date())
+      lastLive = (snapshot.applying(to: previous), clock.now)
       return true
     } catch {
       return false
@@ -63,7 +75,7 @@ public actor FindMyDeviceSource {
       let bytes = try? file.read(upToCount: Self.maximumBytes + 1),
       bytes.count <= Self.maximumBytes,
       let payload = try? JSONValue.parse(bytes),
-      let snapshot = try? FindMyDeviceSnapshot(payload)
+      let snapshot = try? FindMyDeviceSnapshot(payload), snapshot.canUpdateCache
     else { return lastGood }
 
     let modified = attributes.st_mtimespec

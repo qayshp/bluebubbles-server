@@ -9,6 +9,10 @@ public struct FindMyDeviceSnapshot: Sendable, Equatable {
 
   public var payload: JSONValue { .array(devices) }
 
+  /// A complete empty result confirms there are no devices. An all-skipped reply cannot
+  /// confirm that the list is empty or make an older snapshot current.
+  var canUpdateCache: Bool { !isPartial || !devices.isEmpty }
+
   public enum InvalidPayload: Error, Equatable {
     case expectedArray
     case invalidCompletion
@@ -17,22 +21,27 @@ public struct FindMyDeviceSnapshot: Sendable, Equatable {
   }
 
   public init(_ payload: JSONValue) throws {
-    let records: [JSONValue]
     if let exported = payload.arrayValue {
-      records = exported
-      isPartial = false
+      try self.init(records: exported, isPartial: false)
     } else {
-      guard let collected = payload["devices"]?.arrayValue else {
-        throw InvalidPayload.expectedArray
-      }
-      guard payload["error"] == nil, let partial = payload["partial"]?.boolValue,
-        let skipped = payload["skippedDevices"]?.intValue, skipped >= 0,
-        partial == (skipped > 0)
-      else { throw InvalidPayload.invalidCompletion }
-      records = collected
-      isPartial = partial
+      try self.init(helperReply: payload)
     }
+  }
 
+  /// The live helper must include completion metadata before its reply can replace the cache.
+  init(helperReply payload: JSONValue) throws {
+    guard let records = payload["devices"]?.arrayValue else {
+      throw InvalidPayload.expectedArray
+    }
+    guard payload["error"] == nil, let partial = payload["partial"]?.boolValue,
+      let skipped = payload["skippedDevices"]?.intValue, skipped >= 0,
+      partial == (skipped > 0)
+    else { throw InvalidPayload.invalidCompletion }
+    try self.init(records: records, isPartial: partial)
+  }
+
+  private init(records: [JSONValue], isPartial: Bool) throws {
+    self.isPartial = isPartial
     var identifiers = Set<String>()
     devices = try records.map { record in
       let identifier = Self.nonemptyString(record["identifier"])
