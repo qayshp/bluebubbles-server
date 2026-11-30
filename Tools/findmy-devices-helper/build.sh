@@ -74,7 +74,12 @@ file = Path(sys.argv[1])
 source = file.read_text()
 patched, count = re.subn(r"\barm64\b", "arm64e", source)
 assert count == 3, "Unexpected helper architecture build recipe"
-file.write_text(patched)
+# The companion already targets macOS 15. Build its vendored pods at the same floor,
+# since the macOS 27 SDK no longer accepts their original deployment targets.
+active_arch = "        ONLY_ACTIVE_ARCH=NO "
+assert patched.count(active_arch) == 1, "Unexpected helper Xcode build settings"
+deployment_target = "        MACOSX_DEPLOYMENT_TARGET=15.0 " + chr(92) + "\n"
+file.write_text(patched.replace(active_arch, deployment_target + active_arch, 1))
 PY
     bash "$helper/scripts/build-universal.sh"
     mkdir -p "$output_directory"
