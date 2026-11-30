@@ -276,6 +276,52 @@ struct FindMyDevicesSocketTests {
     await transport.stop()
     try await group.shutdownGracefully()
   }
+
+  @Test(
+    "Only the assigned Devices connection can answer, including after a reconnect",
+    arguments: [false, true])
+  func ignoresOtherConnection(malformed: Bool) async throws {
+    let group = MultiThreadedEventLoopGroup(numberOfThreads: 2)
+    let path = temporarySocketPath()
+    let transport = SocketTransport(
+      listeners: [.init(path: path, host: HelperHost.findMy)],
+      validator: FixturePeer(), group: group)
+    let original = FakeSocketHelper(group: group)
+    let replacement = FakeSocketHelper(group: group)
+    try await transport.start()
+    try await original.connect(path: path)
+    try await original.write(json: ["event": "ping", "process": HelperHost.findMy])
+    try await waitUntil("the original Devices helper to register") {
+      await transport.connectedProcesses.contains(HelperHost.findMy)
+    }
+
+    let client = FindMyDevicesClient(transport: transport)
+    let request = Task { try await client.refreshFindMyDevices() }
+    defer { request.cancel() }
+    let transaction = try await original.awaitTransactionId()
+    let events = await transport.events
+    try await replacement.connect(path: path)
+    if malformed {
+      try await replacement.write(raw: Data(#"{"transactionId":"\#(transaction)","data": "#.utf8))
+    } else {
+      try await replacement.write(json: ["transactionId": transaction, "data": "replacement"])
+    }
+    try await replacement.write(json: ["event": "ping", "process": HelperHost.findMy])
+    // The same connection sent the two frames. Registration proves the earlier frame
+    // was handled before the original peer sends the reply that belongs to it.
+    if case .helperRegistered(let process, _, _)? = await firstEvent(in: events) {
+      #expect(process == HelperHost.findMy)
+    } else {
+      Issue.record("The replacement Devices helper did not register")
+    }
+    try await original.writeThenClose(json: ["transactionId": transaction, "data": "original"])
+    let reply = await request.result
+
+    try await replacement.disconnect()
+    await transport.stop()
+    try await group.shutdownGracefully()
+    #expect(try reply.get() == .string("original"))
+  }
 }
 
 @Suite("Peer identity")
@@ -751,6 +797,24 @@ struct HelperConnectionsTests {
     connections.carrying("tx-2", on: key(helper))
     connections.finished("tx-1")
     #expect(connections.remove(key(helper)).inFlight == ["tx-2"])
+  }
+
+  @Test("A queued reply keeps its owner through a drop and can be taken once")
+  func replyOwnershipOutlivesDrop() {
+    var connections = HelperConnections<Connection>()
+    let helper = Connection()
+    let replacement = Connection()
+    connections.add(helper, as: key(helper))
+    connections.carrying("tx-1", on: key(helper))
+
+    #expect(connections.remove(key(helper)).inFlight == ["tx-1"])
+    connections.add(replacement, as: key(replacement))
+    let acceptedReplacement = connections.takeReply("tx-1", on: key(replacement))
+    let acceptedOriginal = connections.takeReply("tx-1", on: key(helper))
+    let acceptedDuplicate = connections.takeReply("tx-1", on: key(helper))
+    #expect(!acceptedReplacement)
+    #expect(acceptedOriginal)
+    #expect(!acceptedDuplicate)
   }
 }
 

@@ -53,11 +53,9 @@ extension SocketTransport {
 
 /// The transport's bookkeeping for its helper connections, as one value.
 ///
-/// Four tables move together: the live connections, the order they arrived in, which helper
-/// registered on which connection, and which transactions each one is carrying. Dropping a
-/// connection has to touch all four, and one that misses a table reports a helper that is
-/// gone, or forgets one that is not (see `SocketTransport.drop`). `remove` is the only way
-/// out, and it hands back what the caller has to announce and fail.
+/// Live connections, registrations, and pending requests are tracked together. `remove`
+/// returns what the caller has to announce and fail. Replies already queued keep their
+/// association with the original connection until their request ends.
 ///
 /// Generic over the connection so the bookkeeping is testable without a socket.
 struct HelperConnections<Connection> {
@@ -82,6 +80,9 @@ struct HelperConnections<Connection> {
   /// own socket. See `SocketTransport.Listener`.
   private var bound: [ObjectIdentifier: String] = [:]
   private var inFlight: [ObjectIdentifier: Set<String>] = [:]
+  // Write failure can drop a connection ahead of replies already queued on the inbound
+  // lane. Keep reply ownership until the request ends, so the lane can deliver them first.
+  private var replyOwners: [String: ObjectIdentifier] = [:]
 
   var isEmpty: Bool { live.isEmpty }
   var count: Int { live.count }
@@ -137,11 +138,20 @@ struct HelperConnections<Connection> {
 
   mutating func carrying(_ transactionId: String, on key: ObjectIdentifier) {
     inFlight[key, default: []].insert(transactionId)
+    replyOwners[transactionId] = key
+  }
+
+  /// Each request can be answered once, by the connection it was sent to.
+  mutating func takeReply(_ transactionId: String, on key: ObjectIdentifier) -> Bool {
+    guard replyOwners[transactionId] == key else { return false }
+    finished(transactionId)
+    return true
   }
 
   /// Forgets a finished transaction, wherever it was written.
   mutating func finished(_ transactionId: String) {
-    for key in inFlight.keys { inFlight[key]?.remove(transactionId) }
+    guard let key = replyOwners.removeValue(forKey: transactionId) else { return }
+    inFlight[key]?.remove(transactionId)
   }
 
   /// Drops a connection and everything recorded against it.
@@ -168,5 +178,6 @@ struct HelperConnections<Connection> {
     registrations.removeAll()
     bound.removeAll()
     inFlight.removeAll()
+    replyOwners.removeAll()
   }
 }

@@ -46,13 +46,14 @@ extension SocketTransport {
 
   private func handle(frame: Data, from channel: any Channel) async {
     guard let response = try? JSONDecoder().decode(HelperResponse.self, from: frame) else {
-      await undecodable(frame)
+      await undecodable(frame, from: channel)
       return
     }
 
     // Awaited rather than spawned: the close that may follow this frame in the lane must
     // find the transaction already answered.
     if let transactionId = response.transactionId {
+      guard connections.takeReply(transactionId, on: ObjectIdentifier(channel)) else { return }
       if let failure = response.failure {
         await transactions.fail(id: transactionId, with: failure)
       } else {
@@ -94,12 +95,13 @@ extension SocketTransport {
   /// request fails at once with `protocolMismatch`, which is what an unreadable reply from
   /// our own helper is: a server and a helper that do not agree on the protocol. Anything
   /// else (an event, or bytes with no id in them) has no caller to tell and is logged.
-  fileprivate func undecodable(_ frame: Data) async {
+  private func undecodable(_ frame: Data, from channel: any Channel) async {
     guard let transactionId = Self.recoverTransactionId(from: frame) else {
       logger.warning(
         "Undecodable frame from helper", metadata: ["bytes": .stringConvertible(frame.count)])
       return
     }
+    guard connections.takeReply(transactionId, on: ObjectIdentifier(channel)) else { return }
     logger.warning(
       "Undecodable reply from helper; failing its request",
       metadata: [
