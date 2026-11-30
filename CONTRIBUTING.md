@@ -1405,7 +1405,7 @@ Electron workflow uses: that older image cannot supply any Xcode with the macOS 
 ### Find My Devices development builds
 
 Pushes to `feat/swift-findmy-devices` on `qayshp/bluebubbles-server` run the Find My and
-helper transport tests on a GitHub-hosted Intel runner with Xcode 26.6. The
+helper transport tests on a GitHub-hosted `xcode-27` runner with Xcode 27.1. The
 workflow also checks that the helper builds from its pinned source. After these checks
 pass, the workflow packages an unsigned universal app and CLI for `arm64` and `x86_64`.
 
