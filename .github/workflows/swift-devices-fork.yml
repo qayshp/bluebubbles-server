@@ -16,7 +16,8 @@ jobs:
     if: github.repository == 'qayshp/bluebubbles-server'
     # The Swift server uses ImagePlaygroundStyle.emoji from the macOS 27 SDK.
     runs-on: xcode-27
-    timeout-minutes: 45
+    # The debug test build and both release architectures can take more than 45 minutes.
+    timeout-minutes: 60
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
     steps:
